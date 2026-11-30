@@ -5,6 +5,9 @@ pipeline {
         timeout(time: 30, unit: 'MINUTES')
     }
     triggers { pollSCM('H/5 * * * *') }
+    environment {
+        IMAGE_TAG = "${BUILD_NUMBER}"
+    }
 
     stages {
         stage('Test') {
@@ -42,13 +45,43 @@ pipeline {
                 '''
             }
         }
-        stage('Build and Deploy') {
+
+        stage('Build Images') {
             steps {
                 sh 'python3 scripts/prepare_ubuntu.py'
                 withCredentials([file(credentialsId: 'statlab-env', variable: 'ENV_FILE')]) {
                     dir('ubuntu-deploy') {
+                        sh 'docker compose --env-file "$ENV_FILE" build'
+                    }
+                }
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds',
+                                                  usernameVariable: 'DH_USER',
+                                                  passwordVariable: 'DH_TOKEN')]) {
+                    sh '''
+                        set -eu
+                        echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin
+                        trap 'docker logout' EXIT
+                        for app in backend frontend; do
+                            docker tag "statlab-$app:ubuntu" "$DH_USER/statlab-$app:$IMAGE_TAG"
+                            docker tag "statlab-$app:ubuntu" "$DH_USER/statlab-$app:latest"
+                            docker push "$DH_USER/statlab-$app:$IMAGE_TAG"
+                            docker push "$DH_USER/statlab-$app:latest"
+                        done
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                withCredentials([file(credentialsId: 'statlab-env', variable: 'ENV_FILE')]) {
+                    dir('ubuntu-deploy') {
                         sh '''
-                            docker compose --env-file "$ENV_FILE" build
                             docker compose --env-file "$ENV_FILE" up -d --wait --wait-timeout 300
                             docker compose --env-file "$ENV_FILE" restart frontend
                             docker compose --env-file "$ENV_FILE" ps
@@ -57,6 +90,7 @@ pipeline {
                 }
             }
         }
+
         stage('Health Check') {
             steps {
                 sh 'curl --fail --retry 10 --retry-delay 2 --retry-all-errors http://10.50.80.96:8080/api/health'
