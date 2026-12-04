@@ -1,6 +1,7 @@
 # StatLab - Statistical Data Analysis Workspace
 
 Deployed automatically to the lab server by Jenkins.
+Docker images are published to Docker Hub on every successful build.
 
 A Python application backed by PostgreSQL(as databse), with separate frontend and backend deployments and a responsive HTML/CSS/JavaScript frontend.
 
