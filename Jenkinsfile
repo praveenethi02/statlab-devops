@@ -4,7 +4,7 @@ pipeline {
         disableConcurrentBuilds()
         timeout(time: 30, unit: 'MINUTES')
     }
-    triggers { pollSCM('H/5 * * * *') }
+    triggers { pollSCM('* * * * *') }
     environment {
         IMAGE_TAG = "${BUILD_NUMBER}"
     }
