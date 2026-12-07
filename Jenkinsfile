@@ -1,3 +1,4 @@
+// CI pipeline (Jenkins job: statlab-ci). Deployment lives in Jenkinsfile.cd.
 pipeline {
     agent { label 'rootless-docker' }
     options {
@@ -77,28 +78,17 @@ pipeline {
             }
         }
 
-        stage('Deploy') {
+        // CI ends here: hand the pushed tag to the separate CD pipeline.
+        // wait: false frees this agent executor so the CD job can use it.
+        stage('Trigger CD') {
             steps {
-                withCredentials([file(credentialsId: 'statlab-env', variable: 'ENV_FILE')]) {
-                    dir('ubuntu-deploy') {
-                        sh '''
-                            docker compose --env-file "$ENV_FILE" up -d --wait --wait-timeout 300
-                            docker compose --env-file "$ENV_FILE" restart frontend
-                            docker compose --env-file "$ENV_FILE" ps
-                        '''
-                    }
-                }
-            }
-        }
-
-        stage('Health Check') {
-            steps {
-                sh 'curl --fail --retry 10 --retry-delay 2 --retry-all-errors http://10.50.80.96:8080/api/health'
+                build job: 'statlab-cd', wait: false,
+                      parameters: [string(name: 'IMAGE_TAG', value: env.IMAGE_TAG)]
             }
         }
     }
     post {
-        success { echo 'StatLab deployed: http://10.50.80.96:8080' }
-        failure { echo 'Pipeline failed. Check Console Output.' }
+        success { echo "CI passed: images tagged ${IMAGE_TAG} pushed to Docker Hub; statlab-cd started" }
+        failure { echo 'CI failed: nothing was pushed or deployed. Check Console Output.' }
     }
 }

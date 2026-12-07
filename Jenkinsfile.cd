@@ -1,0 +1,55 @@
+// CD pipeline (Jenkins job: statlab-cd). Started by statlab-ci after it pushes
+// images, or by hand with Build with Parameters to deploy/roll back any tag.
+pipeline {
+    agent { label 'rootless-docker' }
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 20, unit: 'MINUTES')
+    }
+    parameters {
+        string(name: 'IMAGE_TAG', defaultValue: 'latest',
+               description: 'Docker Hub tag to deploy: a statlab-ci build number, or latest')
+    }
+    environment {
+        // Compose uses these instead of the locally built statlab-*:ubuntu images.
+        STATLAB_BACKEND_IMAGE  = "praveenethi02/statlab-backend:${params.IMAGE_TAG}"
+        STATLAB_FRONTEND_IMAGE = "praveenethi02/statlab-frontend:${params.IMAGE_TAG}"
+    }
+
+    stages {
+        stage('Pull Images') {
+            steps {
+                echo "Deploying tag ${params.IMAGE_TAG} from Docker Hub"
+                withCredentials([file(credentialsId: 'statlab-env', variable: 'ENV_FILE')]) {
+                    dir('ubuntu-deploy') {
+                        sh 'docker compose --env-file "$ENV_FILE" pull backend frontend'
+                    }
+                }
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                withCredentials([file(credentialsId: 'statlab-env', variable: 'ENV_FILE')]) {
+                    dir('ubuntu-deploy') {
+                        sh '''
+                            docker compose --env-file "$ENV_FILE" up -d --no-build --wait --wait-timeout 300
+                            docker compose --env-file "$ENV_FILE" restart frontend
+                            docker compose --env-file "$ENV_FILE" ps
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Health Check') {
+            steps {
+                sh 'curl --fail --retry 10 --retry-delay 2 --retry-all-errors http://10.50.80.96:8080/api/health'
+            }
+        }
+    }
+    post {
+        success { echo "StatLab ${params.IMAGE_TAG} deployed: http://10.50.80.96:8080" }
+        failure { echo 'CD failed. Check Console Output.' }
+    }
+}
