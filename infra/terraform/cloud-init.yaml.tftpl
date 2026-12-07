@@ -1,0 +1,32 @@
+#cloud-config
+# Runs once on the VM's first boot: installs Docker, then pulls the StatLab
+# images from Docker Hub and starts them with Docker Compose.
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+
+# B1s has 1 GiB RAM; swap keeps PostgreSQL + backend + Nginx from running out.
+swap:
+  filename: /swapfile
+  size: 2G
+  maxsize: 2G
+
+write_files:
+  - path: /opt/statlab/compose.yaml
+    permissions: "0644"
+    content: |
+      ${indent(6, compose)}
+  - path: /opt/statlab/.env
+    permissions: "0600"
+    content: |
+      STATLAB_BACKEND_IMAGE=${backend_image}
+      STATLAB_FRONTEND_IMAGE=${frontend_image}
+      APP_SECRET=${app_secret}
+      POSTGRES_PASSWORD=${postgres_password}
+      ALLOWED_HOSTS=${allowed_hosts}
+
+runcmd:
+  - systemctl enable --now docker
+  - cd /opt/statlab && docker compose pull && docker compose up -d --wait --wait-timeout 300
+  - curl -fsS http://127.0.0.1/api/health > /opt/statlab/first-boot-health.txt

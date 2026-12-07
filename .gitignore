@@ -19,3 +19,10 @@ tmp/
 .git-old-backup/
 # Local environment files anywhere in the tree
 **/.env
+.venv-old/
+# Terraform: provider cache, state (holds generated secrets) and local values
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+tfplan
